@@ -24,6 +24,17 @@ test('classifies synthetic paths and tokens but permits project-relative example
   assert.deepEqual(privacyFindings('node=fixture-node', ['fixture-node']), ['local-fingerprint']);
 });
 
+test('distinguishes pnpm scopes and patch paths from direct email addresses', () => {
+  const scoped = "  '" + '@' + "example.scope/demo@2.1.0': {}";
+  const unscopedPatch = '  demo@2.1.0: patches/demo' + '@' + '2.1.0.patch';
+  const scopedPatch = "  '" + '@' + "example.scope/demo@2.1.0': patches/" + '@' + 'example.scope__demo' + '@' + '2.1.0.patch';
+  const input = [scoped, unscopedPatch, scopedPatch].join('\n');
+  assert.deepEqual(privacyFindings(input, [], { pnpmMetadata: true }), []);
+  assert(privacyFindings(input).includes('direct-contact'));
+  const address = 'fixture-contact' + '@' + 'private-mail.invalid';
+  assert.deepEqual(privacyFindings(`${input}\ncontact: ${address}`, [], { pnpmMetadata: true }), ['direct-contact']);
+});
+
 test('maps both Windows separator forms, prioritizes Cargo home, and removes PDB directories', () => {
   const workspace = ['Q:', 'Checkout Space', 'reader'].join('\\');
   const home = `${exampleHome}\\.cargo`;

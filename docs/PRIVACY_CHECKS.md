@@ -4,7 +4,7 @@
 
 ## 提交和推送
 
-1. 从 [GitHub 邮箱设置](https://github.com/settings/emails) 获取自己的 `noreply` 地址。使用仓库级 `git config --local user.email` 配置，不改全局身份。GitHub 网页合并会单独取用账号级设置；请启用邮箱隐私及阻止命令行推送个人邮箱。[设置说明](https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address)
+1. 从 [GitHub 邮箱设置](https://github.com/settings/emails) 获取自己的 `noreply` 地址。使用仓库级 `git config --local user.email` 配置，不改全局身份。创建或刷新公开 PR 前，请启用账号邮箱隐私及阻止命令行推送个人邮箱。本地匿名提交不代表 GitHub 自动生成的 PR 测试合并对象或网页合并也使用匿名身份；远端隐私检查拦截身份时，先核对账号设置，不要忽略该失败。[设置说明](https://docs.github.com/en/account-and-profile/how-tos/email-preferences/setting-your-commit-email-address)
 2. 照常安装锁定依赖以启用 Husky。在提交前人工审查 `git diff --cached --name-status` 及 `git diff --cached`，通过 `node scripts/privacy/git-gate.mjs staged` 复核实际暂存对象。钩子在格式化前后都检查，另外检查提交说明。检查只报类别和条目序号，不回显可疑内容；在本地用暂存文件列表定位。
 3. 预推送钩子对实际目标远端已存在的引用求差集，检查本次新增的每个 Git 提交及其作者、提交者、提交说明、文件，以及新的附注标签及其创建者。不能只检查最终工作树：后续删除不会移除中间提交里的值。受保护主线的必需 CI 检查也复核引入范围。GitHub 已收到 PR 分支后才会运行 CI，所以不能用它代替预推送检查，也不要绕过钩子。
 4. 新增或修改的二进制样本、超限文件、子模块引用默认阻断。优先提供生成脚本和小型合成样本；确需公开不可直接扫描的对象时，先建立按路径和精确哈希约束的审查规则，再核查解包内容、元数据和许可，不放行整个目录或文件类型。非公开 `.env`、日志和数据不属于例外。

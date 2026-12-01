@@ -20,8 +20,8 @@ const gitText = (args, options) => git(args, options)?.toString('utf8').trim() |
 const findings = new Set();
 let markers;
 
-function inspectText(text, locator) {
-  for (const issue of privacyFindings(text, markers)) findings.add(`${issue} (${locator})`);
+function inspectText(text, locator, options) {
+  for (const issue of privacyFindings(text, markers, options)) findings.add(`${issue} (${locator})`);
 }
 
 function inspectIdentity(value, role, locator) {
@@ -68,7 +68,7 @@ function inspectDiff(raw, locator) {
       findings.add(`opaque Git blob requires separate content and metadata review (${id})`);
       continue;
     }
-    inspectText(text, id);
+    inspectText(text, id, { pnpmMetadata: path === 'pnpm-lock.yaml' || path === 'pnpm-workspace.yaml' });
     if (checkedDotenv.has(path) && text.split(/\r?\n/).some((line) => line.trim() && !line.trimStart().startsWith('#')
       && !/^(?:PDFJS_(?:BUILD|FONTS|STYLE)_PATH|NEXT_PUBLIC_APP_PLATFORM|DBUS_ID)=[a-z0-9_./-]+$/i.test(line))) {
       findings.add(`unapproved build dotenv setting (${id})`);

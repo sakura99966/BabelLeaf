@@ -23,7 +23,21 @@ export function localMarkers(repo, extra = []) {
 
 const normalize = (value) => value.normalize('NFC').toLowerCase().replace(/[\\/]+/g, '/');
 
-export function privacyFindings(value, markers = [], { binary = false } = {}) {
+function pnpmToken(text, match) {
+  const [token] = match;
+  const end = match.index + token.length;
+  const next = text.slice(end, end + 256);
+  // A quoted scope with a dotted name is not a mailbox: it has a slash and
+  // a package name before the closing YAML key quote.
+  if (/^'@[a-z0-9][a-z0-9.-]+$/i.test(token) && /^\/[a-z0-9._-]+(?:@[^'\s]+)?':/i.test(next)) return true;
+  if (!/^(?:[\s'"]|$)/.test(next)) return false;
+  // Exact repo-relative pnpm patch filenames, not arbitrary contact-shaped text.
+  return /^'?patches\/[a-z0-9._-]+@\d+\.\d+\.\d+\.patch$/i.test(token)
+    || (/[\s'"]patches\/@$/.test(text.slice(Math.max(0, match.index - 16), match.index))
+      && /^[a-z0-9._-]+@\d+\.\d+\.\d+\.patch$/i.test(token));
+}
+
+export function privacyFindings(value, markers = [], { binary = false, pnpmMetadata = false } = {}) {
   const found = [];
   if (credential.test(value)) found.push('credential-shaped-content');
   if (machinePath.test(value)) found.push('absolute-machine-path');
@@ -41,8 +55,9 @@ export function privacyFindings(value, markers = [], { binary = false } = {}) {
       !/^(?:test|fake|example|fixture|dummy|placeholder|replace(?:[-_]me)?|not[-_](?:a[-_])?real)[-_]/i.test(secret))) {
       found.push('credential-shaped-content');
     }
-    if ([...value.matchAll(contact)].some(([address]) => !anonymousGitEmail(address)
-      && !syntheticDomains.has(address.split('@').at(-1).toLowerCase()))) found.push('direct-contact');
+    if ([...value.matchAll(contact)].some((match) => !anonymousGitEmail(match[0])
+      && !syntheticDomains.has(match[0].split('@').at(-1).toLowerCase())
+      && !(pnpmMetadata && pnpmToken(value, match)))) found.push('direct-contact');
     if ([...value.matchAll(privateNetwork)].some(([ip]) => ip !== '10.0.2.2' && ip.split('.').length === 4
       && ip.split('.').every((part) => Number(part) <= 255))) found.push('private-network-address');
     if (hardwareAddress.test(value)) found.push('hardware-address');

@@ -52,6 +52,8 @@ overrides:
   basic-ftp: '>=6.2.4 <7'
   qs: '>=6.15.2'
   shell-quote: '>=1.11.0 <2'
+  # Development tooling: patched release for GHSA-ghv9-86vm-4v8m.
+  'cross-spawn@7': 7.1.0
   sharp: '>=0.35.5 <0.36'
   form-data: '>=4.0.6'
   js-yaml: '>=4.3.2 <5'
