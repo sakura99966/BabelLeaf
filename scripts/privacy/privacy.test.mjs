@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { privacyFindings } from './scan.mjs';
+import { localMarkers, privacyFindings } from './scan.mjs';
 import { privateBuildFlags } from './windows-build.mjs';
 import { parseNsisList, validateProductPe } from './windows-package.mjs';
 import { projectIdle, projectRuntime } from './windows-evidence.mjs';
@@ -23,6 +23,16 @@ test('classifies synthetic paths and tokens but permits project-relative example
   ]);
   assert.deepEqual(privacyFindings('workspace/src/main.rs https://example.org/build'), []);
   assert.deepEqual(privacyFindings('node=fixture-node', ['fixture-node']), ['local-fingerprint']);
+});
+
+test('treats shared POSIX temp roots as generic but preserves private temp locations', () => {
+  const shared = ['/tmp', '/var/tmp', '/private/tmp'];
+  const specific = '/tmp/babelleaf-fixture-profile';
+  const markers = localMarkers(undefined, [...shared, specific]);
+  assert(shared.every((path) => !markers.includes(path)));
+  assert(markers.includes(specific));
+  assert(!privacyFindings('virtual filesystem mounts /tmp', markers, { binary: true }).length);
+  assert.deepEqual(privacyFindings(`${specific}/cache`, markers, { binary: true }), ['local-fingerprint']);
 });
 
 test('distinguishes pnpm scopes and patch paths from direct email addresses', () => {

@@ -8,6 +8,7 @@ const privateNetwork = /\b(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))(?:\.\d{1,3})
 const namedCredential = /\b(?:api[_-]?key|access[_-]?token|client[_-]?secret|password|auth[_-]?token)["']?\s*[:=]\s*["']([\w+/=.%~-]{16,})["']/gi;
 const hardwareAddress = /\b(?:[a-f0-9]{2}:){5}[a-f0-9]{2}\b/i;
 const syntheticDomains = new Set(['example.com', 'example.net', 'example.org', 'example.invalid']);
+const sharedTempRoots = new Set(['/tmp', '/var/tmp', '/private/tmp']);
 
 export const anonymousGitEmail = (address) => /^(?:(?:\d+\+)?[a-z0-9][a-z0-9-]*(?:\[bot\])?@users\.noreply\.github\.com|noreply@github\.com)$/i.test(address);
 
@@ -18,7 +19,8 @@ export function localMarkers(repo, extra = []) {
     env.CARGO_BUILD_BUILD_DIR, env.RUSTUP_HOME, env.GITHUB_WORKSPACE, env.RUNNER_TEMP, env.RUNNER_WORKSPACE,
     env.LOCALAPPDATA, env.APPDATA, account, hostname(), ...extra,
     ...(env.BABELLEAF_PRIVACY_MARKERS || '').split(/\r?\n/)]
-    .filter((part) => part && part.length >= 4 && !/^(?:root|admin|user|runner|build|temp|service)$/i.test(part));
+    .filter((part) => part && part.length >= 4 && !/^(?:root|admin|user|runner|build|temp|service)$/i.test(part)
+      && !sharedTempRoots.has(normalize(part).replace(/\/+$/, '')));
 }
 
 const normalize = (value) => value.normalize('NFC').toLowerCase().replace(/[\\/]+/g, '/');
