@@ -1,0 +1,1 @@
+node scripts/privacy/git-gate.mjs message "$1"

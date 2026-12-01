@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, relative, resolve } from 'node:path';
+import { basename, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readBabelLeafVersion } from './sbom-metadata.mjs';
 import { reportSbomGaps } from './sbom-diagnostics.mjs';
@@ -263,7 +263,7 @@ const artifact = artifactPath
       if (!existsSync(absolute) || !statSync(absolute).isFile()) throw new Error(`Artifact does not exist: ${artifactPath}`);
       const bytes = readFileSync(absolute);
       return {
-        path: relative(repoRoot, absolute),
+        path: basename(absolute),
         bytes: bytes.byteLength,
         sha256: createHash('sha256').update(bytes).digest('hex').toUpperCase(),
       };

@@ -1,0 +1,56 @@
+import { homedir, hostname, tmpdir, userInfo } from 'node:os';
+
+const credential = /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|sk-(?:proj-|ant-|svcacct-)?[A-Za-z0-9_-]{32,}|(?:AKIA|ASIA)[A-Z0-9]{16}|xox[baprs]-[A-Za-z0-9-]{20,}|npm_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{20,})\b/;
+// Keep runtime constants such as /usr/local, URLs and loopback out of the rule.
+const machinePath = /(?:^|[^\p{L}\p{N}_])(?:[a-z]:[\\/]+(?:users|documents and settings|a|work|workspace|build|src|dev|projects?|agent|actions-runner|temp)[\\/]+|[\\/](?:users|home|workspaces|__w|runner\/work|private\/var\/folders)[\\/]+[^\\/\s\0]+[\\/]+|file:\/{2,3}[a-z]:[\\/]|\\\\[^\\\s]+\\(?:[a-z]\$|Users)\\)/iu;
+const contact = /[\w.!#$%&'*+/=?^`{|}~-]+@(?:[\w-]+\.)+[a-z]{2,}(?![\w-])/gi;
+const privateNetwork = /\b(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))(?:\.\d{1,3}){2,3}\b/g;
+const namedCredential = /\b(?:api[_-]?key|access[_-]?token|client[_-]?secret|password|auth[_-]?token)["']?\s*[:=]\s*["']([\w+/=.%~-]{16,})["']/gi;
+const hardwareAddress = /\b(?:[a-f0-9]{2}:){5}[a-f0-9]{2}\b/i;
+const syntheticDomains = new Set(['example.com', 'example.net', 'example.org', 'example.invalid']);
+
+export const anonymousGitEmail = (address) => /^(?:(?:\d+\+)?[a-z0-9][a-z0-9-]*(?:\[bot\])?@users\.noreply\.github\.com|noreply@github\.com)$/i.test(address);
+
+export function localMarkers(repo, extra = []) {
+  const env = process.env;
+  const account = env.GITHUB_ACTIONS === 'true' ? '' : (env.USERNAME || env.USER || userInfo().username);
+  return [repo, homedir(), tmpdir(), env.CARGO_HOME, env.CARGO_TARGET_DIR, env.CARGO_BUILD_TARGET_DIR,
+    env.CARGO_BUILD_BUILD_DIR, env.RUSTUP_HOME, env.GITHUB_WORKSPACE, env.RUNNER_TEMP, env.RUNNER_WORKSPACE,
+    env.LOCALAPPDATA, env.APPDATA, account, hostname(), ...extra,
+    ...(env.BABELLEAF_PRIVACY_MARKERS || '').split(/\r?\n/)]
+    .filter((part) => part && part.length >= 4 && !/^(?:root|admin|user|runner|build|temp|service)$/i.test(part));
+}
+
+const normalize = (value) => value.normalize('NFC').toLowerCase().replace(/[\\/]+/g, '/');
+
+export function privacyFindings(value, markers = [], { binary = false } = {}) {
+  const found = [];
+  if (credential.test(value)) found.push('credential-shaped-content');
+  if (machinePath.test(value)) found.push('absolute-machine-path');
+  if (markers.length) {
+    const normalized = normalize(value);
+    if (markers.some((marker) => {
+      const candidate = normalize(marker);
+      if (candidate.includes('/') || candidate.includes('@')) return normalized.includes(candidate);
+      const escaped = candidate.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`(?:^|[^\\p{L}\\p{N}_-])${escaped}(?![\\p{L}\\p{N}_-])`, 'u').test(normalized);
+    })) found.push('local-fingerprint');
+  }
+  if (!binary) {
+    if (!found.includes('credential-shaped-content') && [...value.matchAll(namedCredential)].some(([, secret]) =>
+      !/^(?:test|fake|example|fixture|dummy|placeholder|replace(?:[-_]me)?|not[-_](?:a[-_])?real)[-_]/i.test(secret))) {
+      found.push('credential-shaped-content');
+    }
+    if ([...value.matchAll(contact)].some(([address]) => !anonymousGitEmail(address)
+      && !syntheticDomains.has(address.split('@').at(-1).toLowerCase()))) found.push('direct-contact');
+    if ([...value.matchAll(privateNetwork)].some(([ip]) => ip !== '10.0.2.2' && ip.split('.').length === 4
+      && ip.split('.').every((part) => Number(part) <= 255))) found.push('private-network-address');
+    if (hardwareAddress.test(value)) found.push('hardware-address');
+  }
+  return found;
+}
+
+export function privateFile(path) {
+  return /(?:^|\/)(?:_local_checkpoints|target|\.pnpm-store|node_modules|artifacts|\.claude\/worktrees|\.aws|\.ssh|\.git-credentials|\.npmrc\.local|\.claude\/settings\.local\.json)(?:\/|$)/i.test(path)
+    || /\.(?:log|dmp|etl|har|pdb|pfx|p12|pem|key|sqlite3?|db|lnk|rdp|mobileprovision)$/i.test(path);
+}

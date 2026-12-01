@@ -14,6 +14,8 @@
     "format": "biome format --write . --line-ending=auto",
     "format:check": "biome format . --line-ending=auto",
     "verify:package-manager": "node scripts/verify-pnpm-version.mjs",
+    "privacy:staged": "node scripts/privacy/git-gate.mjs staged",
+    "privacy:test": "node --test scripts/privacy/privacy.test.mjs",
     "verify:format-fixtures": "node scripts/verify-pnpm-version.mjs && node scripts/fixtures/generate-format-fixtures.mjs --output target/babelleaf-format-fixtures --manifest apps/readest-app/test-data/FORMAT_FIXTURE_MANIFEST.json",
     "verify:ocr-models:local": "node scripts/verify-pnpm-version.mjs && node scripts/ocr/verify-tesseract-models.mjs",
     "build:ocr-model-packs:local": "node scripts/verify-pnpm-version.mjs && node scripts/ocr/build-tesseract-model-packs.mjs",

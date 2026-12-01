@@ -92,9 +92,13 @@ it('archives only successfully installed and hash-verified Windows candidates wi
   expect(step).toContain('candidate-inventory.json');
   expect(step).toContain('Get-CandidateSha256');
   expect(step).toContain('$env:RUNNER_TEMP');
-  expect(
-    workflow.slice(upload, workflow.indexOf('- name: upload installer smoke failure logs')),
-  ).toContain('if-no-files-found: error');
+  expect(step).toContain('scripts/privacy/windows-package.mjs');
+  expect(step).toContain('scripts/privacy/windows-evidence.mjs');
+  expect(workflow.slice(upload, workflow.indexOf('  windows_browser_tests:'))).toContain(
+    'if-no-files-found: error',
+  );
+  expect(workflow).not.toContain('upload installer smoke failure logs');
+  expect(workflow).not.toContain('path: target/windows-crash-recovery/result.json');
 });
 
 it('requires the installed executable to match the exact build before accepting its launch', () => {
@@ -126,14 +130,15 @@ it('prepares the complete locked target graph before a cold-cache release build'
   expect(step).toContain('if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }');
 });
 
-it('preserves a rejected strict SBOM as failure evidence without promoting the candidate', () => {
+it('keeps diagnostics for a rejected strict SBOM off public artifacts', () => {
   const workflow = read('.github/workflows/pull-request.yml');
-  const failure = workflow.indexOf('- name: upload installer smoke failure logs');
-  const step = workflow.slice(failure, workflow.indexOf('  windows_browser_tests:', failure));
+  const start = workflow.indexOf('- name: archive verified Windows candidate');
+  const archive = workflow.slice(start, workflow.indexOf('  windows_browser_tests:', start));
   const runnerTemporary = '$' + '{{ runner.temp }}';
-  expect(step).toContain('if: failure()');
-  expect(step).toContain(`${runnerTemporary}/babelleaf-verified-candidate/sbom.json`);
-  expect(step).toContain(`${runnerTemporary}/babelleaf-windows-metadata.json`);
+  expect(archive).toContain('Strict package SBOM generation failed.');
+  expect(archive).toContain('sbom-private.log');
+  expect(archive).not.toContain('if: failure()');
+  expect(archive).not.toContain(`${runnerTemporary}/babelleaf-windows-metadata.json`);
 });
 
 it('pins the copied font notice to the same LF bytes as its licensed source', () => {

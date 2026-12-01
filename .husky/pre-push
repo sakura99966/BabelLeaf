@@ -1,3 +1,4 @@
-node scripts/pnpm-runner.mjs -C apps/readest-app format:check
-node scripts/pnpm-runner.mjs -C apps/readest-app lint
+node scripts/privacy/git-gate.mjs push "$2" || exit $?
+node scripts/pnpm-runner.mjs -C apps/readest-app format:check || exit $?
+node scripts/pnpm-runner.mjs -C apps/readest-app lint || exit $?
 node scripts/pnpm-runner.mjs -C apps/readest-app test

@@ -14,6 +14,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  repository_privacy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: test privacy guards
+        run: node --test scripts/privacy/privacy.test.mjs
+      - name: check newly introduced Git objects and merge contents
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: node scripts/privacy/git-gate.mjs range "$BASE_SHA" "$HEAD_SHA"
+
   rust_lint:
     runs-on: ubuntu-24.04
     permissions:
@@ -334,6 +352,7 @@ jobs:
   # Cargo drives release rustc directly: the optional compiler cache wrapper
   # failed to launch its dependency probe on Windows with OS error 206.
   windows_installer_smoke:
+    needs: repository_privacy
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
@@ -358,8 +377,8 @@ jobs:
       - name: verify birth-anchored Windows process ownership and cleanup
         shell: pwsh
         run: |
-          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File apps/readest-app/scripts/test-owned-windows-processes.ps1 -Live -OutputPath target/windows-process-identity/result.json
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File apps/readest-app/scripts/test-owned-windows-processes.ps1 -Live -OutputPath target/windows-process-identity/result.json *> (Join-Path $env:RUNNER_TEMP 'ownership-private.log')
+          if ($LASTEXITCODE -ne 0) { throw 'Windows process ownership regression failed.' }
 
       - name: install dependencies
         working-directory: apps/readest-app
@@ -408,24 +427,33 @@ jobs:
       - name: build unsigned Windows x64 NSIS installer
         working-directory: apps/readest-app
         shell: pwsh
-        run: pnpm build-win-x64:unsigned
+        run: |
+          pnpm build-win-x64:unsigned *> (Join-Path $env:RUNNER_TEMP 'build-private.log')
+          if ($LASTEXITCODE -ne 0) { throw 'Windows release build failed. Reproduce locally without posting raw logs.' }
 
       - name: install and launch final NSIS artifact
         working-directory: apps/readest-app
         shell: pwsh
-        run: pnpm test:windows-installer
+        run: |
+          pnpm test:windows-installer *> (Join-Path $env:RUNNER_TEMP 'installer-private.log')
+          if ($LASTEXITCODE -ne 0) { throw 'Windows installer lifecycle verification failed.' }
 
       # NSIS supplies the offline WebView2 runtime on a genuinely clean runner.
       # The portable EXE probe must run only after that bootstrap/lifecycle gate.
       - name: verify packaged UI hydration and embedded runtime hashes
         working-directory: apps/readest-app
         shell: pwsh
-        run: pnpm test:windows-packaged-runtime --executable apps/readest-app/artifacts/windows-installer-smoke/verified-app/babelleaf.exe --pc-core-workflows
+        run: |
+          pnpm test:windows-packaged-runtime --executable apps/readest-app/artifacts/windows-installer-smoke/verified-app/babelleaf.exe --pc-core-workflows *> (Join-Path $env:RUNNER_TEMP 'runtime-private.log')
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged Windows workflow verification failed.' }
 
       - name: verify exact installed executable idle resource budget
         working-directory: apps/readest-app
         shell: pwsh
-        run: ./scripts/measure-windows-performance.ps1 -ExecutablePath artifacts/windows-installer-smoke/verified-app/babelleaf.exe -IsolatedProfile -Enforce -OutputPath ../../target/windows-packaged-runtime/idle.json
+        run: |
+          try {
+            ./scripts/measure-windows-performance.ps1 -ExecutablePath artifacts/windows-installer-smoke/verified-app/babelleaf.exe -IsolatedProfile -Enforce -OutputPath ../../target/windows-packaged-runtime/idle.json *> (Join-Path $env:RUNNER_TEMP 'idle-private.log')
+          } catch { throw 'The exact installed executable failed idle qualification.' }
 
       - name: archive verified Windows candidate
         shell: pwsh
@@ -475,22 +503,15 @@ jobs:
           Copy-Item -LiteralPath $binary -Destination (Join-Path $candidate 'babelleaf.exe')
           Copy-Item -LiteralPath $installer -Destination (Join-Path $candidate "BabelLeaf_${version}_x64-setup.exe")
           Copy-Item -LiteralPath 'apps/readest-app/out/vendor/runtime-manifest.json' -Destination (Join-Path $candidate 'runtime-manifest.json')
-          Copy-Item -LiteralPath 'target/windows-packaged-runtime/result.json' -Destination (Join-Path $candidate 'packaged-runtime.json')
-          Copy-Item -LiteralPath 'target/windows-packaged-runtime/idle.json' -Destination (Join-Path $candidate 'packaged-idle.json')
-          Copy-Item -LiteralPath 'target/windows-process-identity/result.json' -Destination (Join-Path $candidate 'process-identity.json')
-          Copy-Item -LiteralPath $successPath -Destination (Join-Path $candidate 'installer-success.txt')
           Copy-Item -LiteralPath 'apps/readest-app/artifacts/windows-installer-smoke/binary-identity.json' -Destination (Join-Path $candidate 'binary-identity.json')
-          node scripts/generate-sbom.mjs --strict --artifact "$candidate/BabelLeaf_${version}_x64-setup.exe" --output "$candidate/sbom.json"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $files = @(Get-ChildItem -LiteralPath $candidate -File | Sort-Object Name | ForEach-Object {
-            [pscustomobject]@{ file=$_.Name; bytes=$_.Length; sha256=(Get-CandidateSha256 $_.FullName) }
-          })
-          [pscustomobject]@{
-            schemaVersion=1; sourceCommit=$commit; sourceTree=$tree
-            workflowRun=$env:GITHUB_RUN_ID; workflowCommit=$env:GITHUB_SHA
-            installedExecutableSha256=$binaryHash; files=$files
-            scope='Exact unsigned candidate installed/launched/uninstalled and runtime-hash checked; automated core PC workflows/idle run on its byte-identical installed EXE copy; full native picker/export acceptance needs a same-hash local receipt; external acceptance remains deferred'
-          } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $candidate 'candidate-inventory.json') -Encoding UTF8
+          $sevenZip = Join-Path $env:ProgramFiles '7-Zip/7z.exe'
+          node scripts/privacy/windows-package.mjs "$candidate/BabelLeaf_${version}_x64-setup.exe" "$candidate/babelleaf.exe" $sevenZip "$candidate/package-privacy.json"
+          if ($LASTEXITCODE -ne 0) { throw 'Exact candidate package privacy check failed.' }
+          node scripts/generate-sbom.mjs --strict --artifact "$candidate/BabelLeaf_${version}_x64-setup.exe" --output "$candidate/sbom.json" *> (Join-Path $env:RUNNER_TEMP 'sbom-private.log')
+          if ($LASTEXITCODE -ne 0) { throw 'Strict package SBOM generation failed.' }
+          # Writes the typed public summaries and a closed, SHA-256 candidate-inventory.json.
+          node scripts/privacy/windows-evidence.mjs $candidate $version $commit $tree
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate redaction and allowlist check failed.' }
 
       - name: upload verified Windows candidate
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -500,20 +521,6 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
-
-      - name: upload installer smoke failure logs
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: windows-installer-smoke-logs
-          path: |
-            apps/readest-app/artifacts/windows-installer-smoke/
-            target/windows-packaged-runtime/
-            target/windows-process-identity/
-            ${{ runner.temp }}/babelleaf-verified-candidate/sbom.json
-            ${{ runner.temp }}/babelleaf-windows-metadata.json
-          if-no-files-found: ignore
-          retention-days: 7
 
   windows_browser_tests:
     runs-on: windows-latest
@@ -654,24 +661,19 @@ jobs:
       - name: verify native process interruption recovery
         working-directory: apps/readest-app
         shell: pwsh
-        run: pnpm test:windows-crash-recovery
-
-      - name: retain native crash recovery receipt
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: windows-crash-recovery
-          path: target/windows-crash-recovery/result.json
-          if-no-files-found: ignore
+        run: |
+          pnpm test:windows-crash-recovery *> (Join-Path $env:RUNNER_TEMP 'native-recovery-private.log')
+          if ($LASTEXITCODE -ne 0) { throw 'Native process interruption recovery failed.' }
 
   ci_gate:
     name: required-checks
     if: ${{ always() }}
-    needs: [rust_lint, check_app, test_app, coverage_gate, build_tauri_app, security_audit, windows_installer_smoke, windows_browser_tests, web_e2e, windows_native_e2e]
+    needs: [repository_privacy, rust_lint, check_app, test_app, coverage_gate, build_tauri_app, security_audit, windows_installer_smoke, windows_browser_tests, web_e2e, windows_native_e2e]
     runs-on: ubuntu-24.04
     steps:
       - name: verify required job results
         env:
+          REPOSITORY_PRIVACY_RESULT: ${{ needs.repository_privacy.result }}
           RUST_LINT_RESULT: ${{ needs.rust_lint.result }}
           CHECK_APP_RESULT: ${{ needs.check_app.result }}
           TEST_APP_RESULT: ${{ needs.test_app.result }}
@@ -688,7 +690,7 @@ jobs:
             echo "rust_lint: $RUST_LINT_RESULT"
             exit 1
           fi
-          for result in "$CHECK_APP_RESULT" "$TEST_APP_RESULT" "$COVERAGE_GATE_RESULT" "$BUILD_TAURI_RESULT" "$SECURITY_AUDIT_RESULT" "$WINDOWS_SMOKE_RESULT" "$WINDOWS_BROWSER_RESULT" "$WEB_E2E_RESULT" "$WINDOWS_NATIVE_E2E_RESULT"; do
+          for result in "$REPOSITORY_PRIVACY_RESULT" "$CHECK_APP_RESULT" "$TEST_APP_RESULT" "$COVERAGE_GATE_RESULT" "$BUILD_TAURI_RESULT" "$SECURITY_AUDIT_RESULT" "$WINDOWS_SMOKE_RESULT" "$WINDOWS_BROWSER_RESULT" "$WEB_E2E_RESULT" "$WINDOWS_NATIVE_E2E_RESULT"; do
             if [ "$result" != "success" ]; then
               echo "required job result: $result"
               exit 1

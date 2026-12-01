@@ -15,6 +15,7 @@ BabelLeaf 是面向简体中文用户的开源、本地优先阅读器，用于�
 - [GitHub Releases](https://github.com/sakura99966/BabelLeaf/releases) 当前公开的最新预发布为 **v0.4.5**，不包含之后的全部主线整改。
 - `v0.4.6` 是已冻结的历史源码标签，尚未发布对应的 GitHub Release。后续维护提交、CI 候选包与该标签不能混为同一份产物。
 - 安装包为未签名验证包。下载前核对对应发布记录、SHA-256 和已知限制；不要用历史安装包代替当前源码的测试证据。
+- 历史 `v0.4.4`、`v0.4.5` 安装包含构建环境路径，暂停推荐分发。后续候选包须通过[包隐私检查](docs/PRIVACY_CHECKS.md)。
 
 精确源码、CI、安装验证和发布边界见[项目状态](docs/PROJECT_STATUS.md)。
 
