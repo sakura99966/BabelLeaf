@@ -37,7 +37,7 @@ Web 成功不等于 Tauri 或移动端通过。内部 `@readest/readest-app`、`
 ### 单测、类型与格式
 
 ```bash
-corepack pnpm --filter @readest/readest-app exec dotenv -e .env -e .env.test.local -- vitest run --maxWorkers=4
+corepack pnpm --filter @readest/readest-app test run --maxWorkers=4
 corepack pnpm lint
 corepack pnpm format:check
 git diff --check
@@ -46,7 +46,7 @@ git diff --check
 定向单测把测试路径直接放在 `vitest run` 后，例如：
 
 ```bash
-corepack pnpm --filter @readest/readest-app exec dotenv -e .env -e .env.test.local -- vitest run src/__tests__/utils/misc.test.ts --maxWorkers=4
+corepack pnpm --filter @readest/readest-app test run src/__tests__/utils/misc.test.ts --maxWorkers=4
 ```
 
 不要写成 `pnpm test -- --run ...`：额外的 `--` 在此脚本链路可能让筛选参数失效、跑错范围或进入观察模式。`--maxWorkers=4` 为本地资源限制，可按实际机器降低；不能借此跳过测试。

@@ -87,8 +87,8 @@ pnpm --filter @readest/readest-app dev-web
 pnpm tauri dev
 
 # Targeted and full frontend verification
-corepack pnpm --filter @readest/readest-app exec dotenv -e .env -e .env.test.local -- vitest run path/to/test.ts --maxWorkers=4
-corepack pnpm --filter @readest/readest-app exec dotenv -e .env -e .env.test.local -- vitest run --maxWorkers=4
+corepack pnpm --filter @readest/readest-app test run path/to/test.ts --maxWorkers=4
+corepack pnpm --filter @readest/readest-app test run --maxWorkers=4
 pnpm lint
 pnpm format:check
 pnpm --filter @readest/readest-app build

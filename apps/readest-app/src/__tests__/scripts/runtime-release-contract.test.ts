@@ -41,6 +41,19 @@ it('checks final static-output copies before every production build can be embed
   }
 });
 
+it('does not launch Windows command shims through dotenv', () => {
+  const { scripts } = JSON.parse(read('apps/readest-app/package.json')) as {
+    scripts: Record<string, string>;
+  };
+  for (const [name, command] of Object.entries(scripts).filter(([, value]) =>
+    value.includes('dotenv '),
+  )) {
+    expect(command, name).toMatch(
+      /\bdotenv [^&]+ -- node (?:node_modules\/|\.\.\/\.\.\/scripts\/)/,
+    );
+  }
+});
+
 it('reconciles all installed runtime copies, notices, versions and hashes', async () => {
   const manifest = await verifyRuntimeVendorEvidence(root);
   expect(manifest.components.map((component: { id: string }) => component.id).sort()).toEqual([
