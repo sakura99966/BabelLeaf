@@ -14,6 +14,7 @@
 ## Windows 构建和可上传文件
 
 - 使用锁定依赖和干净托管运行器生成公开候选。受支持的 Windows 安装包命令会通过参数数组对工作区、Cargo/Rustup、输出及用户/临时目录执行 [Rust 路径重映射](https://doc.rust-lang.org/rustc/remap-source-paths.html)，并让 [MSVC CodeView](https://learn.microsoft.com/en-us/cpp/build/reference/pdbaltpath-use-alternate-pdb-path?view=msvc-170) 仅记录 PDB 文件名。这不能代替成品检查，也不意味着可上传 PDB、Cargo 输出或原始日志。
+- 压缩嵌入前扫描完整前端输出。已审查的 SimpleCC、Jieba、Tesseract 与 Turso 运行时 WASM 使用精确输入/输出哈希约束的等长 Data 段路径脱敏；处理公开副本和 Webpack 生成的模块。若锁定依赖升级后出现未知构建路径，先从干净源码重建或重新验证精确变换，禁止跳过。保留外部上游授权、署名和原始版本来源；不修改外部仓库中的历史二进制。
 - 使用全功能 7-Zip（支持 NSIS），对拟上传的同一安装包及同包安装后留存的 EXE 执行 `node scripts/privacy/windows-package.mjs <installer> <verified-exe> <7z-executable> <new-report.json>`。检查 NSIS 八个允许的成员、内外字节、普通及 UTF-16 路径、第一方 PE 的调试目录。外层、完整成员和程序均记录 SHA-256；主程序必须与同包实际安装所得 EXE 一致。若安装清单变化，先审查各新成员及其来源再修改允许清单。
 - 仅做本地静态诊断时，可传入裸构建 EXE 并在命令末尾加 `--bare-build`。该报告不会被公开候选流程接受，也不能替代安装验证。
 - 公共 CI 候选只保留安装包、已核对的主程序、严格 SBOM、运行时资源清单、包隐私检查和精确哈希收据，以及类型化的安装、启动、性能、卸载和数据保留摘要。原始报告保留在受控验证环境，不附到公开工件；错误只报告失败阶段。`candidate-inventory.json` 绑定源码、构建和上传内容，正式发布前对拟上传文件重验哈希与清单。

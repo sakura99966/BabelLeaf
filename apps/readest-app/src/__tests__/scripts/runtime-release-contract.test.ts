@@ -73,6 +73,18 @@ it('reconciles all installed runtime copies, notices, versions and hashes', asyn
   ).toBe(true);
 });
 
+it('binds path-redacted WASM copies to their exact upstream input and output hashes', async () => {
+  const manifest = await verifyRuntimeVendorEvidence(root);
+  const assets = manifest.assets.filter((asset: { path: string }) =>
+    /\/(?:simplecc_wasm_bg|jieba_rs_wasm_bg|tesseract-core(?:-fallback)?)\.wasm$/.test(asset.path),
+  );
+  expect(assets).toHaveLength(4);
+  for (const asset of assets) {
+    expect(asset.transform?.name).toBe('wasm-build-path-redaction-v1');
+    expect(asset.sha256).not.toBe(asset.sourceSha256);
+  }
+});
+
 it('retains native process-interruption qualification for ordinary book annotations', () => {
   const runner = read('apps/readest-app/scripts/test-windows-crash-recovery.mjs');
   const fixture = read('apps/readest-app/src/__tests__/fixtures/native-crash.ts');

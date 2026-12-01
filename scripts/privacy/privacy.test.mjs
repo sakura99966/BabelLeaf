@@ -9,6 +9,7 @@ import { privacyFindings } from './scan.mjs';
 import { privateBuildFlags } from './windows-build.mjs';
 import { parseNsisList, validateProductPe } from './windows-package.mjs';
 import { projectIdle, projectRuntime } from './windows-evidence.mjs';
+import { containsWasmBuildPath, redactWasmBuildPaths } from './wasm-build-paths.mjs';
 
 const exampleHome = ['Q:', 'Users', 'Fixture Analyst'].join('\\');
 const exampleCredential = 'gh' + 'p_' + 'f'.repeat(36);
@@ -45,6 +46,14 @@ test('maps both Windows separator forms, prioritizes Cargo home, and removes PDB
   assert(flags.indexOf(`--remap-path-prefix=${exampleHome}=/__babelleaf_build/profile`) <
     flags.indexOf(`--remap-path-prefix=${home}=/__babelleaf_build/cargo`));
   assert(flags.includes('-Clink-arg=/PDBALTPATH:%_PDB%'));
+});
+
+test('blocks an unreviewed WASM path rather than rewriting unknown bytes', () => {
+  const unknown = Buffer.from(`${exampleHome}\\.cargo\\registry\\src\\lib.rs`);
+  assert(containsWasmBuildPath(unknown));
+  assert.throws(() => redactWasmBuildPaths(unknown), /Unreviewed WASM/);
+  const clean = Buffer.from('resource-relative identifier');
+  assert.equal(redactWasmBuildPaths(clean).bytes, clean);
 });
 
 test('blocks unknown, duplicate and traversing installer members', () => {

@@ -54,7 +54,7 @@
     "build-ios": "node ../../scripts/verify-pnpm-version.mjs && dotenv -e .env.tauri -- node node_modules/@tauri-apps/cli/tauri.js ios build",
     "check:translations": "node scripts/check-build-output.mjs translations",
     "check:lookbehind-regex": "node scripts/check-build-output.mjs lookbehind-regex",
-    "check:all": "node scripts/check-build-output.mjs translations && node scripts/check-build-output.mjs lookbehind-regex && node ../../scripts/verify-runtime-vendors.mjs --output-root apps/readest-app/out --bundled-output",
+    "check:all": "node scripts/check-build-output.mjs translations && node scripts/check-build-output.mjs lookbehind-regex && node ../../scripts/verify-runtime-vendors.mjs --output-root apps/readest-app/out --bundled-output && node ../../scripts/privacy/frontend-output.mjs",
     "build-check": "pnpm build && pnpm check:all",
     "worktree:new": "node scripts/worktree-new.ts",
     "worktree:rm": "node scripts/worktree-rm.ts"
