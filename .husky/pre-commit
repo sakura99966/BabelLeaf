@@ -1,1 +1,3 @@
-node scripts/pnpm-runner.mjs exec lint-staged
+node scripts/privacy/git-gate.mjs staged || exit $?
+node scripts/pnpm-runner.mjs exec lint-staged || exit $?
+node scripts/privacy/git-gate.mjs staged

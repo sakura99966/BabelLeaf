@@ -6,6 +6,7 @@ import {
 } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { RUNTIME_VENDORS } from './runtime-vendor-policy.mjs';
+import { redactWasmBuildPaths } from './privacy/wasm-build-paths.mjs';
 
 const MANIFEST = 'vendor/runtime-manifest.json';
 const MAX_FILE_BYTES = 64 * 1024 * 1024;
@@ -104,8 +105,9 @@ async function plan(root, options) {
         assertOutputPath(publicRoot, path);
         if (destinations.has(path)) throw new Error('Duplicate runtime destination: ' + path);
         destinations.add(path);
-        let output = sourceBytes;
-        let transform;
+        const scrubbed = sourcePath.endsWith('.wasm') ? redactWasmBuildPaths(sourceBytes) : { bytes: sourceBytes };
+        let output = scrubbed.bytes;
+        let transform = scrubbed.transform;
         if (source.transform) {
           if (source.transform !== 'postcss-nested') throw new Error('Unknown runtime transform');
           if (!cssTools) {

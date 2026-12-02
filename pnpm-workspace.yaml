@@ -52,6 +52,8 @@ overrides:
   basic-ftp: '>=6.2.4 <7'
   qs: '>=6.15.2'
   shell-quote: '>=1.11.0 <2'
+  # Development tooling: patched release for GHSA-ghv9-86vm-4v8m.
+  'cross-spawn@7': 7.1.0
   sharp: '>=0.35.5 <0.36'
   form-data: '>=4.0.6'
   js-yaml: '>=4.3.2 <5'
@@ -68,7 +70,9 @@ overrides:
   '@babel/helpers': '>=7.26.10'
   '@babel/core': '>=7.29.6'
   uuid: '>=14.0.0'
-  ws: '>=8.21.0'
+  # Keep the advisory fixes in the existing dev-tooling major versions.
+  ws: 8.23.0
+  terser: 5.51.3
   '@emnapi/core': 1.8.1
   '@emnapi/runtime': 1.8.1
   # The security-fixed mocker is a compatible upstream patch. The WebDriver

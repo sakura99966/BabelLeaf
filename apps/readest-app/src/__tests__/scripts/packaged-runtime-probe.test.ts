@@ -110,9 +110,9 @@ it('makes actual packaged-library hydration and embedded asset checks a Windows 
     resolve(process.cwd(), '../../.github/workflows/pull-request.yml'),
     'utf8',
   );
-  expect(workflow).toContain('run: pnpm test:windows-packaged-runtime');
-  expect(workflow.indexOf('run: pnpm test:windows-installer')).toBeLessThan(
-    workflow.indexOf('run: pnpm test:windows-packaged-runtime'),
+  expect(workflow).toContain('pnpm test:windows-packaged-runtime --executable');
+  expect(workflow.indexOf('pnpm test:windows-installer *>')).toBeLessThan(
+    workflow.indexOf('pnpm test:windows-packaged-runtime --executable'),
   );
 });
 

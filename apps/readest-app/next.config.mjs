@@ -48,7 +48,21 @@ const nextConfig = {
   // Configure assetPrefix or else the server won't properly resolve your assets.
   assetPrefix: '',
   reactStrictMode: true,
-  webpack: (config) => {
+  webpack: (config, { isServer }) => {
+    // Apply the same privacy rule to emitted modules as to the explicit
+    // public/vendor copies, before Webpack derives content-addressed names.
+    config.module.rules.push({
+      test: /\.wasm$/i,
+      enforce: 'pre',
+      use: [{ loader: path.resolve(__dirname, '../../scripts/privacy/wasm-loader.cjs') }],
+    });
+    if (!isServer) {
+      config.module.rules.push({
+        test: /[\\/](?:pdf\.min\.mjs|zip-core-base\.js)$/,
+        enforce: 'pre',
+        use: [{ loader: path.resolve(__dirname, '../../scripts/privacy/browser-module-url-loader.cjs') }],
+      });
+    }
     // Keep ONNX Runtime's WASM outside the JavaScript bundle. The local LaMa
     // adapter loads these immutable vendor assets only after an explicit
     // inpainting action.

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { verifyRuntimeVendorEvidence } from '../../../../../scripts/runtime-vendors.mjs';
 import { RUNTIME_VENDORS } from '../../../../../scripts/runtime-vendor-policy.mjs';
@@ -41,6 +42,44 @@ it('checks final static-output copies before every production build can be embed
   }
 });
 
+it('rewrites only the audited browser module source URLs and refuses an upstream byte change', () => {
+  const appRequire = createRequire(resolve(root, 'apps/readest-app/package.json'));
+  const foliateRequire = createRequire(resolve(root, 'packages/foliate-js/package.json'));
+  const loader = appRequire(resolve(root, 'scripts/privacy/browser-module-url-loader.cjs')) as (
+    this: { resourcePath: string },
+    source: string,
+  ) => string;
+  const pdfPath = foliateRequire.resolve('pdfjs-dist/legacy/build/pdf.min.mjs');
+  const publicPdf = resolve(root, 'apps/readest-app/public/vendor/pdfjs/pdf.min.mjs');
+  const zipPath = resolve(dirname(appRequire.resolve('@zip.js/zip.js')), 'lib/zip-core-base.js');
+  for (const [resourcePath, lockedSource, portable] of [
+    [pdfPath, pdfPath, '__babelleaf_pdfjs__'],
+    [publicPdf, pdfPath, '__babelleaf_pdfjs__'],
+    [zipPath, zipPath, 'globalThis.document?.baseURI ?? globalThis.location?.href'],
+  ] as const) {
+    const original = readFileSync(lockedSource, 'utf8');
+    const context = { resourcePath };
+    const rewritten = loader.call(context, original);
+    expect(original.includes('import.meta.url')).toBe(true);
+    expect(rewritten.includes('import.meta.url')).toBe(false);
+    expect(rewritten.includes(portable)).toBe(true);
+    expect(() => loader.call(context, original + '\n')).toThrow('Pinned browser module changed');
+  }
+});
+
+it('does not launch Windows command shims through dotenv', () => {
+  const { scripts } = JSON.parse(read('apps/readest-app/package.json')) as {
+    scripts: Record<string, string>;
+  };
+  for (const [name, command] of Object.entries(scripts).filter(([, value]) =>
+    value.includes('dotenv '),
+  )) {
+    expect(command, name).toMatch(
+      /\bdotenv [^&]+ -- node (?:node_modules\/|\.\.\/\.\.\/scripts\/)/,
+    );
+  }
+});
+
 it('reconciles all installed runtime copies, notices, versions and hashes', async () => {
   const manifest = await verifyRuntimeVendorEvidence(root);
   expect(manifest.components.map((component: { id: string }) => component.id).sort()).toEqual([
@@ -58,6 +97,18 @@ it('reconciles all installed runtime copies, notices, versions and hashes', asyn
       (asset: { path: string }) => asset.path === 'vendor/onnxruntime/ThirdPartyNotices.txt',
     ),
   ).toBe(true);
+});
+
+it('binds path-redacted WASM copies to their exact upstream input and output hashes', async () => {
+  const manifest = await verifyRuntimeVendorEvidence(root);
+  const assets = manifest.assets.filter((asset: { path: string }) =>
+    /\/(?:simplecc_wasm_bg|jieba_rs_wasm_bg|tesseract-core(?:-fallback)?)\.wasm$/.test(asset.path),
+  );
+  expect(assets).toHaveLength(4);
+  for (const asset of assets) {
+    expect(asset.transform?.name).toBe('wasm-build-path-redaction-v1');
+    expect(asset.sha256).not.toBe(asset.sourceSha256);
+  }
 });
 
 it('retains native process-interruption qualification for ordinary book annotations', () => {
@@ -92,9 +143,13 @@ it('archives only successfully installed and hash-verified Windows candidates wi
   expect(step).toContain('candidate-inventory.json');
   expect(step).toContain('Get-CandidateSha256');
   expect(step).toContain('$env:RUNNER_TEMP');
-  expect(
-    workflow.slice(upload, workflow.indexOf('- name: upload installer smoke failure logs')),
-  ).toContain('if-no-files-found: error');
+  expect(step).toContain('scripts/privacy/windows-package.mjs');
+  expect(step).toContain('scripts/privacy/windows-evidence.mjs');
+  expect(workflow.slice(upload, workflow.indexOf('  windows_browser_tests:'))).toContain(
+    'if-no-files-found: error',
+  );
+  expect(workflow).not.toContain('upload installer smoke failure logs');
+  expect(workflow).not.toContain('path: target/windows-crash-recovery/result.json');
 });
 
 it('requires the installed executable to match the exact build before accepting its launch', () => {
@@ -126,14 +181,15 @@ it('prepares the complete locked target graph before a cold-cache release build'
   expect(step).toContain('if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }');
 });
 
-it('preserves a rejected strict SBOM as failure evidence without promoting the candidate', () => {
+it('keeps diagnostics for a rejected strict SBOM off public artifacts', () => {
   const workflow = read('.github/workflows/pull-request.yml');
-  const failure = workflow.indexOf('- name: upload installer smoke failure logs');
-  const step = workflow.slice(failure, workflow.indexOf('  windows_browser_tests:', failure));
+  const start = workflow.indexOf('- name: archive verified Windows candidate');
+  const archive = workflow.slice(start, workflow.indexOf('  windows_browser_tests:', start));
   const runnerTemporary = '$' + '{{ runner.temp }}';
-  expect(step).toContain('if: failure()');
-  expect(step).toContain(`${runnerTemporary}/babelleaf-verified-candidate/sbom.json`);
-  expect(step).toContain(`${runnerTemporary}/babelleaf-windows-metadata.json`);
+  expect(archive).toContain('Strict package SBOM generation failed.');
+  expect(archive).toContain('sbom-private.log');
+  expect(archive).not.toContain('if: failure()');
+  expect(archive).not.toContain(`${runnerTemporary}/babelleaf-windows-metadata.json`);
 });
 
 it('pins the copied font notice to the same LF bytes as its licensed source', () => {

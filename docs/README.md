@@ -10,6 +10,7 @@
 | [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md) | 权威里程碑、版本顺序、范围及收尾验收要求 |
 | [DEVELOPMENT.md](DEVELOPMENT.md) | 环境、启动、测试、构建和安全清理 |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | 贡献范围、审查与受保护 PR 流程 |
+| [PRIVACY_CHECKS.md](PRIVACY_CHECKS.md) | 提交、推送、候选包和公开证据的隐私检查 |
 | [SECURITY.md](../SECURITY.md) | 安全报告方式和支持边界 |
 
 ## 产品、架构与依赖

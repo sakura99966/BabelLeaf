@@ -53,7 +53,7 @@ describe('GitHub Actions Rust warning policy', () => {
     expect(installer).not.toMatch(/sccache|RUSTC_WRAPPER/i);
     expect(installer).toContain('uses: Swatinem/rust-cache@');
     expect(installer).toContain('build-win-x64:unsigned');
-    expect(installer).toContain('run: pnpm test:windows-installer');
+    expect(installer).toContain('pnpm test:windows-installer *>');
     expect(installer).toContain('verify packaged UI hydration and embedded runtime hashes');
     expect(installer).toContain('archive verified Windows candidate');
     expect(jobBlock('ci_gate')).toContain('windows_installer_smoke');
