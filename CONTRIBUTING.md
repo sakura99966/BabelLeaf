@@ -22,6 +22,8 @@ Removed upstream services are not dormant options. A proposed exception requires
 
 Never commit API keys, private books, user data, generated translations, or machine-specific credentials. Use small redistributable fixtures with documented provenance. Follow [SECURITY.md](SECURITY.md) for vulnerabilities instead of posting sensitive details publicly.
 
+Use a repository-local GitHub noreply identity and follow [repository and package privacy checks](docs/PRIVACY_CHECKS.md). Do not post raw logs, personal paths or unredacted screenshots in issues, PRs or release artifacts.
+
 ## Development and verification
 
 Use the exact package-manager pin and commands in [DEVELOPMENT.md](docs/DEVELOPMENT.md). Do not regenerate the lockfile with another global pnpm version. Internal `@readest/readest-app` and Rust library names are compatibility identifiers, not an unfinished product rename.

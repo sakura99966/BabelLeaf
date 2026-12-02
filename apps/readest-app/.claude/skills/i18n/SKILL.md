@@ -17,7 +17,7 @@ Extract/translate i18n strings or add a new language for readest-app. Run from t
 
 ## Step 1: Determine the working directory
 
-If currently in a PR worktree (e.g., `/Users/chrox/dev/readest-pr-*`), use that. Otherwise use the main repo. The app directory is `<repo-root>/apps/readest-app`.
+Use the current checkout, including when working in a PR worktree. From its root, the app directory is `apps/readest-app`.
 
 ---
 

@@ -10,6 +10,8 @@ body:
 
         Please replace the **`BUG DESCRIPTION`** template above with a clear and concise description of the current behavior.
 
+        This issue is public. Remove account names, contact information, API keys, device names and addresses, local paths, and private book titles before posting. Do not attach raw logs, settings, or crash dumps.
+
         An example of a good bug report title would look like:
         ```plaintext
         In dark mode, a blank square appears in the bottom-right corner while scrolling
@@ -23,7 +25,7 @@ body:
       description: |
         A clear and concise description of what the current behavior is.
 
-        Please also add **screenshots** of the issue if applicable.
+        If a screenshot helps, crop it to the relevant area and redact private content before uploading.
       placeholder: "E.g: In DarkMode, when scrollbar are displayed, we see a blank square in the bottom right corner"
     validations:
       required: true
@@ -48,7 +50,7 @@ body:
     id: "reproduction_file"
     attributes:
       label: "Reproduction File"
-      description: "If applicable, upload a link to download the specific file that is causing the issue, so as to allow us to easily reproduce the bug."
+      description: "Provide a public-domain or synthetic reproduction sample you have permission to share. Do not link to private files or paste access tokens."
   - type: "dropdown"
     id: "os_kind"
     attributes:
@@ -87,4 +89,4 @@ body:
     id: "custom_css"
     attributes:
       label: "Custom CSS"
-      description: "If you have custom CSS, please paste it here, as it could be affecting the issue."
+      description: "If relevant, share only the affected CSS rules with local file references and private values removed."

@@ -18,6 +18,12 @@
 # misc
 .DS_Store
 *.pem
+*.pfx
+*.p12
+*.dmp
+*.etl
+*.har
+.git-credentials
 /certs
 
 # debug
