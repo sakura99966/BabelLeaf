@@ -47,7 +47,12 @@ export function localMarkers(repo, extra = []) {
 
 function matchesMarker(normalized, marker) {
   const candidate = normalize(marker);
-  if (candidate.includes('/') || candidate.includes('@')) return normalized.includes(candidate);
+  if (candidate.includes('/') || candidate.includes('@')) {
+    if (normalized.includes(candidate)) return true;
+    const escaped = candidate.split('/').map((part) => encodeURIComponent(part.toWellFormed())).join('/').toLowerCase();
+    const fileSpelling = escaped.replace(/^([a-z])%3a\//, '$1:/');
+    return normalized.includes(escaped) || normalized.includes(fileSpelling);
+  }
   const escaped = candidate.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`(?:^|[^\\p{L}\\p{N}_-])${escaped}(?![\\p{L}\\p{N}_-])`, 'u').test(normalized);
 }
@@ -71,6 +76,15 @@ function pnpmToken(text, match) {
       && /^[a-z0-9._-]+@\d+\.\d+\.\d+\.patch$/i.test(token));
 }
 
+function pinnedZipSpecifier(text, match) {
+  const [token] = match;
+  // Only these two exact quoted upstream module paths have a quote or slash
+  // as the apparent local part. Real mailbox local parts still fail the gate.
+  if (!/^'\/?@zip\.js$/.test(token)) return false;
+  const end = match.index + token.length;
+  return /^\/zip\.js(?:\/lib\/zip-core-base\.js)?'/.test(text.slice(end, end + 48));
+}
+
 export function privacyFindings(value, markers = [], { binary = false, pnpmMetadata = false } = {}) {
   const found = [];
   if (credential.test(value)) found.push('credential-shaped-content');
@@ -86,6 +100,7 @@ export function privacyFindings(value, markers = [], { binary = false, pnpmMetad
     }
     if ([...value.matchAll(contact)].some((match) => !anonymousGitEmail(match[0])
       && !syntheticDomains.has(match[0].split('@').at(-1).toLowerCase())
+      && !pinnedZipSpecifier(value, match)
       && !(pnpmMetadata && pnpmToken(value, match)))) found.push('direct-contact');
     if ([...value.matchAll(privateNetwork)].some(([ip]) => ip !== '10.0.2.2' && ip.split('.').length === 4
       && ip.split('.').every((part) => Number(part) <= 255))) found.push('private-network-address');

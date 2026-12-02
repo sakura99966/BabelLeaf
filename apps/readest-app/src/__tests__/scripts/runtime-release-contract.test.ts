@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { verifyRuntimeVendorEvidence } from '../../../../../scripts/runtime-vendors.mjs';
 import { RUNTIME_VENDORS } from '../../../../../scripts/runtime-vendor-policy.mjs';
@@ -38,6 +39,31 @@ it('checks final static-output copies before every production build can be embed
   };
   for (const name of ['build', 'build-web', 'build-tauri']) {
     expect(manifest.scripts[name]).toContain('&& pnpm check:all');
+  }
+});
+
+it('rewrites only the audited browser module source URLs and refuses an upstream byte change', () => {
+  const appRequire = createRequire(resolve(root, 'apps/readest-app/package.json'));
+  const foliateRequire = createRequire(resolve(root, 'packages/foliate-js/package.json'));
+  const loader = appRequire(resolve(root, 'scripts/privacy/browser-module-url-loader.cjs')) as (
+    this: { resourcePath: string },
+    source: string,
+  ) => string;
+  const pdfPath = foliateRequire.resolve('pdfjs-dist/legacy/build/pdf.min.mjs');
+  const publicPdf = resolve(root, 'apps/readest-app/public/vendor/pdfjs/pdf.min.mjs');
+  const zipPath = resolve(dirname(appRequire.resolve('@zip.js/zip.js')), 'lib/zip-core-base.js');
+  for (const [resourcePath, lockedSource, portable] of [
+    [pdfPath, pdfPath, '__babelleaf_pdfjs__'],
+    [publicPdf, pdfPath, '__babelleaf_pdfjs__'],
+    [zipPath, zipPath, 'globalThis.document?.baseURI ?? globalThis.location?.href'],
+  ] as const) {
+    const original = readFileSync(lockedSource, 'utf8');
+    const context = { resourcePath };
+    const rewritten = loader.call(context, original);
+    expect(original.includes('import.meta.url')).toBe(true);
+    expect(rewritten.includes('import.meta.url')).toBe(false);
+    expect(rewritten.includes(portable)).toBe(true);
+    expect(() => loader.call(context, original + '\n')).toThrow('Pinned browser module changed');
   }
 });
 

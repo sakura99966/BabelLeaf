@@ -70,7 +70,9 @@ overrides:
   '@babel/helpers': '>=7.26.10'
   '@babel/core': '>=7.29.6'
   uuid: '>=14.0.0'
-  ws: '>=8.21.0'
+  # Keep the advisory fixes in the existing dev-tooling major versions.
+  ws: 8.23.0
+  terser: 5.51.3
   '@emnapi/core': 1.8.1
   '@emnapi/runtime': 1.8.1
   # The security-fixed mocker is a compatible upstream patch. The WebDriver

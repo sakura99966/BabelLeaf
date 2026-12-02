@@ -44,6 +44,20 @@ test('scopes relative build paths and reports marker kinds without values', () =
   assert.deepEqual(fingerprintKinds(`${cargo.value}/source`, [cargo]), ['cargo-output']);
 });
 
+test('detects a URL-escaped checkout path including spaces and Unicode', () => {
+  const checkout = ['Q:', 'Fixture Workspace', '合成'].join('/');
+  const url = 'file:///' + encodeURI(`${checkout}/runtime.mjs`);
+  assert(privacyFindings(url, [checkout], { binary: true }).includes('local-fingerprint'));
+});
+
+test('allows the exact pinned ZIP package paths without accepting a direct mailbox', () => {
+  assert.deepEqual(privacyFindings("require('@zip.js/zip.js')"), []);
+  assert.deepEqual(privacyFindings("'/@zip.js/zip.js/lib/zip-core-base.js'"), []);
+  const mailbox = ['maintainer', 'zip.js'].join('@');
+  assert(privacyFindings("'" + mailbox + "'").includes('direct-contact'));
+  assert(privacyFindings("'@" + "zip.js/unrelated'").includes('direct-contact'));
+});
+
 test('distinguishes pnpm scopes and patch paths from direct email addresses', () => {
   const scoped = "  '" + '@' + "example.scope/demo@2.1.0': {}";
   const unscopedPatch = '  demo@2.1.0: patches/demo' + '@' + '2.1.0.patch';
