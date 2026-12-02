@@ -62,6 +62,28 @@ export function fingerprintKinds(value, entries) {
   return [...new Set(entries.filter((entry) => matchesMarker(normalized, entry.value)).map((entry) => entry.kind))];
 }
 
+export function nsisOuterPathEvidence(value) {
+  let incompleteAgentRoots = 0;
+  for (const match of value.matchAll(new RegExp(machinePath.source, 'giu'))) {
+    const token = match[0];
+    const shortAgentRoot = /^(?:[^\p{L}\p{N}_])?[a-z]:[\\/]+a[\\/]+$/iu.test(token);
+    // A generic agent drive root with no following path component does not
+    // identify a machine. Solid compressed bytes can contain this short token
+    // by chance. Do not extrapolate this exception to other shapes or members.
+    const next = value.charCodeAt(match.index + token.length);
+    if (shortAgentRoot && (Number.isNaN(next) || next < 32)) {
+      incompleteAgentRoots++;
+      continue;
+    }
+    const kind = shortAgentRoot ? 'agent-path'
+      : /file:\//i.test(token) ? 'file-url'
+        : /[a-z]:[\\/]+users[\\/]+/i.test(token) ? 'windows-user-path'
+          : /\\\\/u.test(token) ? 'unc-path' : 'other-machine-path';
+    return { kind, incompleteAgentRoots };
+  }
+  return { kind: null, incompleteAgentRoots };
+}
+
 function pnpmToken(text, match) {
   const [token] = match;
   const end = match.index + token.length;

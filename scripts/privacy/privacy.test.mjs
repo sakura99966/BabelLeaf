@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { fingerprintKinds, localMarkerEntries, localMarkers, privacyFindings } from './scan.mjs';
 import { privateBuildFlags } from './windows-build.mjs';
-import { parseNsisList, validateProductPe } from './windows-package.mjs';
+import { inspectPackageBlock, parseNsisList, validateProductPe } from './windows-package.mjs';
 import { projectIdle, projectRuntime } from './windows-evidence.mjs';
 import { containsWasmBuildPath, redactWasmBuildPaths } from './wasm-build-paths.mjs';
 
@@ -67,6 +67,25 @@ test('distinguishes pnpm scopes and patch paths from direct email addresses', ()
   assert(privacyFindings(input).includes('direct-contact'));
   const address = 'fixture-contact' + '@' + 'private-mail.invalid';
   assert.deepEqual(privacyFindings(`${input}\ncontact: ${address}`, [], { pnpmMetadata: true }), ['direct-contact']);
+});
+
+test('NSIS outer scan distinguishes an incomplete agent prefix from a real path or exact fingerprint', () => {
+  const agentRoot = ['Q:', 'a', ''].join('/');
+  const incomplete = Buffer.from(agentRoot + '\0');
+  const fullPath = agentRoot + 'fixture-owner/source';
+  const oddUtf16Path = Buffer.concat([Buffer.from([0]), Buffer.from(fullPath + '\0', 'utf16le')]);
+  assert.equal(inspectPackageBlock(incomplete, []).issue, 'absolute-machine-path');
+  assert.deepEqual(inspectPackageBlock(incomplete, [], { outerNsis: true }), {
+    issue: null, path: undefined, incompleteAgentRoots: 1,
+  });
+  assert.equal(inspectPackageBlock(incomplete, [agentRoot], { outerNsis: true }).issue, 'local-fingerprint');
+  assert.deepEqual(inspectPackageBlock(oddUtf16Path, [], { outerNsis: true }).path, {
+    encoding: 'utf16-odd', kind: 'agent-path',
+  });
+  const otherPath = ['', 'home', 'fixture-account', 'source'].join('/');
+  assert.deepEqual(inspectPackageBlock(Buffer.from(agentRoot + '\0' + otherPath), [], { outerNsis: true }).path, {
+    encoding: 'utf8', kind: 'other-machine-path',
+  });
 });
 
 test('maps both Windows separator forms, prioritizes Cargo home, and removes PDB directories', () => {

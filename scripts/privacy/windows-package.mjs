@@ -4,7 +4,7 @@ import { createReadStream, lstatSync, readFileSync, writeFileSync } from 'node:f
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compareNsisExecutable } from '../../apps/readest-app/scripts/nsis-binary-identity.mjs';
-import { localMarkers, privacyFindings } from './scan.mjs';
+import { localMarkers, nsisOuterPathEvidence, privacyFindings } from './scan.mjs';
 
 const mib = 1024 * 1024;
 const maxSize = 450 * mib;
@@ -88,25 +88,56 @@ export function validateProductPe(bytes) {
   return codeView;
 }
 
-async function inspectBytes(stream, markers, { retain = false, label } = {}) {
+export function inspectPackageBlock(bytes, markers, { outerNsis = false } = {}) {
+  let incompleteAgentRoots = 0;
+  let path;
+  for (const [encoding, value] of [
+    ['utf8', bytes.toString('utf8')],
+    ['utf16-even', bytes.toString('utf16le')],
+    ['utf16-odd', bytes.subarray(1).toString('utf16le')],
+  ]) {
+    const issues = privacyFindings(value, markers, { binary: true });
+    // Exact fingerprints and credential patterns are checked in every encoding,
+    // including in the raw archive and near an otherwise generic agent root.
+    const specific = issues.find((issue) => issue !== 'absolute-machine-path');
+    if (specific) return { issue: specific, incompleteAgentRoots };
+    if (!issues.includes('absolute-machine-path')) continue;
+    if (!outerNsis) return { issue: 'absolute-machine-path', incompleteAgentRoots };
+    const evidence = nsisOuterPathEvidence(value);
+    incompleteAgentRoots += evidence.incompleteAgentRoots;
+    if (evidence.kind && !path) path = { encoding, kind: evidence.kind };
+  }
+  return { issue: path ? 'absolute-machine-path' : null, path, incompleteAgentRoots };
+}
+
+async function inspectBytes(stream, markers, { retain = false, label, onOuterAgentRoots } = {}) {
   const hash = createHash('sha256');
   const parts = [];
   let size = 0;
+  let incompleteAgentRoots = 0;
   let tail = Buffer.alloc(0);
+  const outerNsis = label === 'NSIS container';
   const fingerprints = markers.flatMap((marker) => [...new Set([marker, marker.replaceAll('\\', '/'), marker.replaceAll('/', '\\')])])
     .filter((marker) => marker.length >= 4);
-  const peek = (bytes, encoding) => privacyFindings(bytes.toString(encoding), fingerprints, { binary: true });
   for await (const block of stream) {
     size += block.length;
     if (size > (retain ? 128 * mib : maxSize)) throw new Error('binary exceeds privacy size bound');
     hash.update(block);
     if (retain) parts.push(block);
     const bytes = Buffer.concat([tail, block]);
-    const issue = peek(bytes, 'utf8')[0] || peek(bytes, 'utf16le')[0] || peek(bytes.subarray(1), 'utf16le')[0];
-    if (issue) throw new Error(`${issue} in ${label}`);
+    const observed = inspectPackageBlock(bytes, fingerprints, { outerNsis });
+    incompleteAgentRoots += observed.incompleteAgentRoots;
+    if (observed.issue) {
+      const error = new Error(`${observed.issue} in ${label}`);
+      if (observed.path) {
+        error.safePathEvidence = { ...observed.path, readMiB: Math.floor((size - block.length) / mib) };
+      }
+      throw error;
+    }
     tail = bytes.subarray(Math.max(0, bytes.length - mib / 1024 * 4));
   }
   if (!size) throw new Error(`empty ${label}`);
+  if (outerNsis && incompleteAgentRoots) onOuterAgentRoots?.(incompleteAgentRoots);
   return { bytes: size, sha256: hash.digest('hex'), ...(retain && { codeViewBasenames: validateProductPe(Buffer.concat(parts)) }) };
 }
 
@@ -117,7 +148,7 @@ function plainFile(path) {
   }
 }
 
-export async function verifyWindowsPackage(installer, binary, sevenZip, markers, { bareBuild = false } = {}) {
+export async function verifyWindowsPackage(installer, binary, sevenZip, markers, { bareBuild = false, onOuterAgentRoots } = {}) {
   plainFile(installer);
   plainFile(binary);
   plainFile(sevenZip);
@@ -166,7 +197,7 @@ export async function verifyWindowsPackage(installer, binary, sevenZip, markers,
   if (members.find((entry) => entry.member === 'babelleaf.exe').sha256 !== expected) {
     throw new Error('embedded executable differs from the supplied binary identity');
   }
-  const outer = await inspectBytes(createReadStream(installer, { highWaterMark: mib }), markers, { label: 'NSIS container' });
+  const outer = await inspectBytes(createReadStream(installer, { highWaterMark: mib }), markers, { label: 'NSIS container', onOuterAgentRoots });
   return { schemaVersion: 1, passed: true, installer: outer,
     ...(bareBuild ? { builtExecutable: checkedBinary } : { installedExecutable: checkedBinary }), members };
 }
@@ -178,6 +209,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const root = fileURLToPath(new URL('../../', import.meta.url)).replace(/[\\/]$/, '');
     const result = await verifyWindowsPackage(resolve(installer), resolve(binary), resolve(extractor), localMarkers(root), {
       bareBuild: mode === '--bare-build',
+      onOuterAgentRoots: (count) => console.log(`NSIS outer scan: ${count} incomplete generic agent-root observations, not paths.`),
     });
     writeFileSync(report, `${JSON.stringify(result, null, 2)}\n`, { flag: 'wx' });
     console.log(mode ? 'Windows package privacy check passed: eight members and exact built-EXE identity (not installation).'
@@ -188,6 +220,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const label = category && (names.includes(category[2]) || ['built executable', 'installed executable', 'NSIS container'].includes(category[2]));
     console.error(label ? `Package privacy check blocked: ${category[1]} in ${category[2]}.`
       : 'Package privacy check blocked: invalid inventory, debug data, extraction, or binary identity. See docs/PRIVACY_CHECKS.md.');
+    const evidence = error.safePathEvidence;
+    if (category?.[2] === 'NSIS container' &&
+      ['utf8', 'utf16-even', 'utf16-odd'].includes(evidence?.encoding) &&
+      ['agent-path', 'file-url', 'windows-user-path', 'unc-path', 'other-machine-path'].includes(evidence?.kind) &&
+      Number.isInteger(evidence.readMiB) && evidence.readMiB >= 0 && evidence.readMiB < maxSize / mib) {
+      console.error(`NSIS outer path classification: ${evidence.encoding}, ${evidence.kind}, read-block=${evidence.readMiB}.`);
+    }
     process.exitCode = 1;
   }
 }
