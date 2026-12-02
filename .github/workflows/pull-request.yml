@@ -428,8 +428,19 @@ jobs:
         working-directory: apps/readest-app
         shell: pwsh
         run: |
-          pnpm build-win-x64:unsigned *> (Join-Path $env:RUNNER_TEMP 'build-private.log')
-          if ($LASTEXITCODE -ne 0) { throw 'Windows release build failed. Reproduce locally without posting raw logs.' }
+          $buildLog = Join-Path $env:RUNNER_TEMP 'build-private.log'
+          pnpm build-win-x64:unsigned *> $buildLog
+          if ($LASTEXITCODE -ne 0) {
+            $stage = if (Select-String -LiteralPath $buildLog -SimpleMatch 'Built application at:') { 'NSIS bundling' }
+            elseif (Select-String -LiteralPath $buildLog -SimpleMatch 'Embedded frontend privacy verified:') { 'native compilation' }
+            else { 'frontend or prebuild' }
+            Write-Host "Windows build failure phase: $stage"
+            $public = @('debug-or-local-file','wasm-build-path','local-fingerprint','credential-shaped-content','repo-root','user-home','process-temp','cargo-home','cargo-output','rustup-home','checkout-root','runner-temp','runner-workspace','user-app-data','user-account','machine-name','explicit-marker')
+            $reports = Select-String -LiteralPath $buildLog -Pattern '^Embedded frontend (?:privacy blocked|fingerprint sources): ([a-z,-]+(?: [a-z,-]+)*)$'
+            $safe = @($reports | ForEach-Object { $_.Matches[0].Groups[1].Value -split ', ' } | Where-Object { $_ -in $public } | Sort-Object -Unique)
+            if ($safe.Count) { Write-Host ('Windows frontend privacy classes: ' + ($safe -join ', ')) }
+            throw 'Windows release build failed. Reproduce locally without posting raw logs.'
+          }
 
       - name: install and launch final NSIS artifact
         working-directory: apps/readest-app

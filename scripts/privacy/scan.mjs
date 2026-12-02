@@ -1,4 +1,5 @@
 import { homedir, hostname, tmpdir, userInfo } from 'node:os';
+import { isAbsolute, resolve, win32 } from 'node:path';
 
 const credential = /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|sk-(?:proj-|ant-|svcacct-)?[A-Za-z0-9_-]{32,}|(?:AKIA|ASIA)[A-Z0-9]{16}|xox[baprs]-[A-Za-z0-9-]{20,}|npm_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{20,})\b/;
 // Keep runtime constants such as /usr/local, URLs and loopback out of the rule.
@@ -12,18 +13,49 @@ const sharedTempRoots = new Set(['/tmp', '/var/tmp', '/private/tmp']);
 
 export const anonymousGitEmail = (address) => /^(?:(?:\d+\+)?[a-z0-9][a-z0-9-]*(?:\[bot\])?@users\.noreply\.github\.com|noreply@github\.com)$/i.test(address);
 
-export function localMarkers(repo, extra = []) {
-  const env = process.env;
-  const account = env.GITHUB_ACTIONS === 'true' ? '' : (env.USERNAME || env.USER || userInfo().username);
-  return [repo, homedir(), tmpdir(), env.CARGO_HOME, env.CARGO_TARGET_DIR, env.CARGO_BUILD_TARGET_DIR,
-    env.CARGO_BUILD_BUILD_DIR, env.RUSTUP_HOME, env.GITHUB_WORKSPACE, env.RUNNER_TEMP, env.RUNNER_WORKSPACE,
-    env.LOCALAPPDATA, env.APPDATA, account, hostname(), ...extra,
-    ...(env.BABELLEAF_PRIVACY_MARKERS || '').split(/\r?\n/)]
-    .filter((part) => part && part.length >= 4 && !/^(?:root|admin|user|runner|build|temp|service)$/i.test(part)
-      && !sharedTempRoots.has(normalize(part).replace(/\/+$/, '')));
+const normalize = (value) => value.normalize('NFC').toLowerCase().replace(/[\\/]+/g, '/');
+
+function scopedPath(value, repo) {
+  if (!value) return '';
+  if (isAbsolute(value) || win32.isAbsolute(value)) return value;
+  // Relative build-directory settings are paths, not usernames. Match their
+  // resolved location rather than words also found in HTML or program text.
+  return repo ? resolve(repo, value) : '';
 }
 
-const normalize = (value) => value.normalize('NFC').toLowerCase().replace(/[\\/]+/g, '/');
+export function localMarkerEntries(repo, extra = [], env = process.env) {
+  const account = env.GITHUB_ACTIONS === 'true' ? '' : (env.USERNAME || env.USER || userInfo().username);
+  const paths = [
+    ['repo-root', repo], ['user-home', homedir()], ['process-temp', tmpdir()],
+    ['cargo-home', env.CARGO_HOME], ['cargo-output', env.CARGO_TARGET_DIR],
+    ['cargo-output', env.CARGO_BUILD_TARGET_DIR], ['cargo-output', env.CARGO_BUILD_BUILD_DIR],
+    ['rustup-home', env.RUSTUP_HOME], ['checkout-root', env.GITHUB_WORKSPACE],
+    ['runner-temp', env.RUNNER_TEMP], ['runner-workspace', env.RUNNER_WORKSPACE],
+    ['user-app-data', env.LOCALAPPDATA], ['user-app-data', env.APPDATA],
+  ];
+  return [...paths.map(([kind, value]) => [kind, scopedPath(value, repo)]),
+    ['user-account', account], ['machine-name', hostname()],
+    ...[...extra, ...(env.BABELLEAF_PRIVACY_MARKERS || '').split(/\r?\n/)].map((value) => ['explicit-marker', value])]
+    .filter(([, part]) => part && part.length >= 4 && !/^(?:root|admin|user|runner|build|temp|service)$/i.test(part)
+      && !sharedTempRoots.has(normalize(part).replace(/\/+$/, '')))
+    .map(([kind, value]) => ({ kind, value }));
+}
+
+export function localMarkers(repo, extra = []) {
+  return localMarkerEntries(repo, extra).map(({ value }) => value);
+}
+
+function matchesMarker(normalized, marker) {
+  const candidate = normalize(marker);
+  if (candidate.includes('/') || candidate.includes('@')) return normalized.includes(candidate);
+  const escaped = candidate.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?:^|[^\\p{L}\\p{N}_-])${escaped}(?![\\p{L}\\p{N}_-])`, 'u').test(normalized);
+}
+
+export function fingerprintKinds(value, entries) {
+  const normalized = normalize(value);
+  return [...new Set(entries.filter((entry) => matchesMarker(normalized, entry.value)).map((entry) => entry.kind))];
+}
 
 function pnpmToken(text, match) {
   const [token] = match;
@@ -45,12 +77,7 @@ export function privacyFindings(value, markers = [], { binary = false, pnpmMetad
   if (machinePath.test(value)) found.push('absolute-machine-path');
   if (markers.length) {
     const normalized = normalize(value);
-    if (markers.some((marker) => {
-      const candidate = normalize(marker);
-      if (candidate.includes('/') || candidate.includes('@')) return normalized.includes(candidate);
-      const escaped = candidate.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      return new RegExp(`(?:^|[^\\p{L}\\p{N}_-])${escaped}(?![\\p{L}\\p{N}_-])`, 'u').test(normalized);
-    })) found.push('local-fingerprint');
+    if (markers.some((marker) => matchesMarker(normalized, marker))) found.push('local-fingerprint');
   }
   if (!binary) {
     if (!found.includes('credential-shaped-content') && [...value.matchAll(namedCredential)].some(([, secret]) =>

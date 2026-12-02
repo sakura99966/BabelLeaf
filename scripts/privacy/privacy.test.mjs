@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { localMarkers, privacyFindings } from './scan.mjs';
+import { fingerprintKinds, localMarkerEntries, localMarkers, privacyFindings } from './scan.mjs';
 import { privateBuildFlags } from './windows-build.mjs';
 import { parseNsisList, validateProductPe } from './windows-package.mjs';
 import { projectIdle, projectRuntime } from './windows-evidence.mjs';
@@ -33,6 +33,15 @@ test('treats shared POSIX temp roots as generic but preserves private temp locat
   assert(markers.includes(specific));
   assert(!privacyFindings('virtual filesystem mounts /tmp', markers, { binary: true }).length);
   assert.deepEqual(privacyFindings(`${specific}/cache`, markers, { binary: true }), ['local-fingerprint']);
+});
+
+test('scopes relative build paths and reports marker kinds without values', () => {
+  const entries = localMarkerEntries(process.cwd(), [], { GITHUB_ACTIONS: 'true', CARGO_TARGET_DIR: 'fixture-output' });
+  const cargo = entries.find((entry) => entry.kind === 'cargo-output');
+  assert(cargo);
+  assert.notEqual(cargo.value, 'fixture-output');
+  assert.deepEqual(fingerprintKinds('attribute=fixture-output', [cargo]), []);
+  assert.deepEqual(fingerprintKinds(`${cargo.value}/source`, [cargo]), ['cargo-output']);
 });
 
 test('distinguishes pnpm scopes and patch paths from direct email addresses', () => {
