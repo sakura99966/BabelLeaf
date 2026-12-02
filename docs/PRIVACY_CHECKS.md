@@ -11,6 +11,12 @@
 
 本地回归：`node --test scripts/privacy/privacy.test.mjs`。检测是防疏漏措施，不是任意编码秘密、所有个人信息或公开截图的检测保证。不要把真实秘密拿来试验。涉及非公开凭证时，先在供应商处失效或轮换，再按单独授权处理已发布内容。
 
+### 单次历史身份修正
+
+普通提交、推送和 PR 仍执行原有检查。已单独授权且完成历史内容审计后，可验证只修改同一已核实邮箱的历史改写：逐个提交和注解标签校验完整树、父节点顺序、时间、说明和未改写身份，只接受预期匿名邮箱及失效提交签名移除。预推送须覆盖全部现有分支和标签，且新主线必须与专用校验分支完全一致。GitHub 只接受仓库所有者在该分支调度的验证或已授权的主线非快进更新；校验分支跑常规必需检查，但不上传候选。该校验不替代历史内容审计，不授予强推权限，也不会清除 GitHub 托管的 PR 引用或缓存。
+
+回归：`node --test scripts/privacy/privacy.test.mjs scripts/privacy/history-transition.test.mjs`。
+
 ## Windows 构建和可上传文件
 
 - 使用锁定依赖和干净托管运行器生成公开候选。受支持的 Windows 安装包命令会通过参数数组对工作区、Cargo/Rustup、输出及用户/临时目录执行 [Rust 路径重映射](https://doc.rust-lang.org/rustc/remap-source-paths.html)，并让 [MSVC CodeView](https://learn.microsoft.com/en-us/cpp/build/reference/pdbaltpath-use-alternate-pdb-path?view=msvc-170) 仅记录 PDB 文件名。这不能代替成品检查，也不意味着可上传 PDB、Cargo 输出或原始日志。

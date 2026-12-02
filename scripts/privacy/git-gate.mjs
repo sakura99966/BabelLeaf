@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { lstatSync, readFileSync } from 'node:fs';
 import { anonymousGitEmail, localMarkers, privacyFindings, privateFile } from './scan.mjs';
+import { verifyHistoryTransition } from './history-transition.mjs';
 
 const maxBlob = 16 * 1024 * 1024;
 const oid = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
@@ -32,6 +33,9 @@ function inspectIdentity(value, role, locator) {
 
 const rawDiff = ['--raw', '-z', '--no-abbrev', '--no-renames', '--diff-filter=ACMRTUXB'];
 const checkedBlobs = new Set();
+const mainRef = 'refs/heads/main';
+const reviewRef = 'refs/heads/codex/history-identity-validation';
+let identityTransition;
 
 function inspectDiff(raw, locator) {
   if (!raw.length) return;
@@ -106,14 +110,98 @@ function inspectRange(heads, bases) {
   return commits.length;
 }
 
-function inspectPush(remote) {
+function inspectIdentityPush(remote, updates, legacyAddresses) {
+  if (!updates.length || legacyAddresses.length !== 1) throw new Error('Identity cutover requires one verified legacy identity');
+  const advertised = new Map();
+  for (const line of gitText(['ls-remote', '--refs', '--heads', '--tags', '--', remote]).split('\n').filter(Boolean)) {
+    const [object, ref, ...rest] = line.split('\t');
+    if (rest.length || !oid.test(object) || zero.test(object) || !/^refs\/(?:heads|tags)\/\S+$/.test(ref)
+      || advertised.has(ref)) throw new Error('Unverified remote cutover refs');
+    advertised.set(ref, object);
+  }
+  const main = advertised.get(mainRef);
+  if (!main) throw new Error('Remote main required for identity cutover');
+  const seen = new Set();
+  for (const [localRef, after, ref] of updates) {
+    if (zero.test(after) || seen.has(ref)) throw new Error('Unexpected cutover ref action');
+    seen.add(ref);
+    inspectText(localRef + ' ' + ref, 'identity cutover ref name');
+  }
+  let pairs;
+  if (updates.length === 1 && updates[0][2] === reviewRef && zero.test(updates[0][3]) && !advertised.has(reviewRef)) {
+    pairs = [{ before: main, after: updates[0][1], type: 'commit' }];
+  } else {
+    const preview = advertised.get(reviewRef);
+    const mainUpdate = updates.find((entry) => entry[2] === mainRef);
+    if (!preview || mainUpdate?.[1] !== preview || updates.length !== advertised.size - 1) {
+      throw new Error('Entire branch and tag cutover must match the hosted preview');
+    }
+    pairs = updates.map(([, after, ref, before]) => {
+      if (ref === reviewRef || advertised.get(ref) !== before || after === before) throw new Error('Unverified cutover ref pair');
+      const type = gitText(['cat-file', '-t', before]);
+      if (!['commit', 'tag'].includes(type) || (ref.startsWith('refs/heads/') && type !== 'commit')) {
+        throw new Error('Unexpected cutover object type');
+      }
+      return { before, after, type };
+    });
+  }
+  identityTransition = verifyHistoryTransition({
+    git,
+    pairs,
+    expectedSourceEmail: legacyAddresses[0],
+    allowedReplacementEmails: [gitText(['config', '--local', '--get-all', 'user.email'])],
+  });
+  return identityTransition.commits;
+}
+
+function inspectHistoryEvent() {
+  const eventFile = process.env.GITHUB_EVENT_PATH;
+  const actor = process.env.GITHUB_ACTOR ?? '';
+  const actorId = process.env.GITHUB_ACTOR_ID ?? '';
+  if (process.env.GITHUB_ACTIONS !== 'true' || !eventFile || lstatSync(eventFile).size > 2 * 1024 * 1024
+    || !/^[a-z0-9][a-z0-9-]{0,38}$/i.test(actor) || !/^[1-9]\d{0,19}$/.test(actorId)) {
+    throw new Error('Verified hosted identity event required');
+  }
+  const event = JSON.parse(readFileSync(eventFile, 'utf8'));
+  if (event.repository?.full_name !== process.env.GITHUB_REPOSITORY
+    || String(event.repository?.owner?.id) !== actorId || String(event.sender?.id) !== actorId) {
+    throw new Error('Only the repository owner may validate an identity cutover');
+  }
+  const after = gitText(['rev-parse', 'HEAD']);
+  if (!oid.test(after) || process.env.GITHUB_SHA !== after) throw new Error('Unknown hosted cutover source');
+  let before;
+  if (process.env.GITHUB_EVENT_NAME === 'workflow_dispatch' && process.env.GITHUB_REF === reviewRef
+    && [reviewRef, reviewRef.slice('refs/heads/'.length)].includes(event.ref)) {
+    before = gitText(['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}']);
+  } else if (process.env.GITHUB_EVENT_NAME === 'push' && event.ref === mainRef && process.env.GITHUB_REF === mainRef
+    && event.forced === true && event.deleted === false && event.created === false && event.after === after) {
+    before = event.before;
+  } else throw new Error('This hosted event cannot perform an identity cutover');
+  if (!oid.test(before) || zero.test(before)) throw new Error('Missing prior hosted commit');
+  if (gitText(['cat-file', '-t', before], { optional: true }) !== 'commit') {
+    git(['fetch', '--no-tags', '--no-write-fetch-head', 'origin', before]);
+  }
+  identityTransition = verifyHistoryTransition({
+    git,
+    pairs: [{ before, after, type: 'commit' }],
+    allowedReplacementEmails: [
+      [actorId + '+' + actor, 'users.noreply.github.com'].join('@'),
+      [actor, 'users.noreply.github.com'].join('@'),
+    ],
+  });
+  return identityTransition.commits;
+}
+
+function inspectPush(remote, legacyAddresses) {
   if (!remote) throw new Error('missing push destination');
   const updates = readFileSync(0, 'utf8').trim().split('\n').filter(Boolean).map((line) => {
     const parts = line.trim().split(/\s+/);
     if (parts.length !== 4 || !oid.test(parts[1]) || !oid.test(parts[3])) throw new Error('unrecognized pre-push record');
     return parts;
-  }).filter((parts) => !zero.test(parts[1]));
-  if (!updates.length) return 0;
+  });
+  if (process.env.BABELLEAF_PRIVACY_IDENTITY_ONLY === '1') return inspectIdentityPush(remote, updates, legacyAddresses);
+  const existingUpdates = updates.filter((parts) => !zero.test(parts[1]));
+  if (!existingUpdates.length) return 0;
   const advertised = gitText(['ls-remote', '--refs', '--', remote]).split('\n').filter(Boolean);
   const knownRemote = new Set(advertised.map((line) => line.split('\t')[0]));
   const bases = [];
@@ -123,7 +211,7 @@ function inspectPush(remote) {
     if (oid.test(base)) bases.push(base);
   }
   const heads = [];
-  for (const [localRef, object, remoteRef] of updates) {
+  for (const [localRef, object, remoteRef] of existingUpdates) {
     inspectText(`${localRef} ${remoteRef}`, 'outgoing ref name');
     const type = gitText(['cat-file', '-t', object]);
     if (type === 'commit') heads.push(object);
@@ -150,12 +238,17 @@ try {
     inspectText(gitText(['stripspace', '--strip-comments'], { input: readFileSync(first) }), 'commit message');
   } else if (mode === 'range' && oid.test(first) && oid.test(second) && !zero.test(first) && !zero.test(second)) {
     commits = inspectRange([second], [first]);
+  } else if (mode === 'history-event' && !first) {
+    commits = inspectHistoryEvent();
   } else if (mode === 'push') {
-    commits = inspectPush(first);
-  } else throw new Error('expected staged, message, range, or push with valid arguments');
+    commits = inspectPush(first, [...new Set(directConfigured.map((email) => email.trim().toLowerCase()).filter(Boolean))]);
+  } else throw new Error('unexpected privacy gate invocation');
   if (findings.size) {
     for (const issue of findings) console.error(`Privacy check blocked: ${issue}`);
     process.exitCode = 1;
+  } else if (identityTransition) {
+    console.log('Repository privacy check passed (identity-only; ' + identityTransition.commits
+      + ' commits, ' + identityTransition.tags + ' tags, ' + identityTransition.identities + ' roles; no tree changes).');
   } else console.log(`Repository privacy check passed (${mode}; ${commits} commits, ${checkedBlobs.size} blobs).`);
 } catch {
   // Native Git errors, paths, filenames and values are deliberately not echoed.
